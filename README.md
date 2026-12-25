@@ -1,23 +1,24 @@
 
-name: Build Mutabaat APK
+name: Build APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
-
-permissions:
-  contents: read
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,30 +27,40 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          api-level: 35
+          build-tools: 35.0.0
+          ndk-version: 27.0.12077973
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Extract project
+      - name: Install latest Android command-line tools
         run: |
-          mkdir -p extracted
-          unzip -q MutabaatAlMashari_APK_Build_Ready.zip -d extracted
-          PROJECT_DIR=extracted/MutabaatAlMashari
-          test -f "$PROJECT_DIR/settings.gradle.kts"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          SDK_DIR="$ANDROID_HOME/cmdline-tools"
+          mkdir -p "$SDK_DIR"
 
-      - name: Build APK
+          cd "$RUNNER_TEMP"
+          curl -L -o cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
+
+          unzip -o -q cmdline-tools.zip
+          rm -rf "$SDK_DIR/latest"
+          mv cmdline-tools "$SDK_DIR/latest"
+
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+
+          sdkmanager --version
+          yes | sdkmanager --licenses
+
+      - name: Install required SDK packages
         run: |
-          cd "$PROJECT_DIR"
-          gradle --no-daemon :app:assembleDebug
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Grant execute permission
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MutabaatAlMashari-APK
-          path: extracted/MutabaatAlMashari/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
